@@ -1,5 +1,5 @@
 import { serve } from '@hono/node-server';
-import { app } from './src/app.js';
+import { app } from './src/app.ts';
 
 const port = Number(process.env.PORT) || 3000;
 

@@ -1,17 +1,27 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { ObjectId } from 'mongodb';
-import { cellAt, createRandomBoard, isGameComplete, isValidShot, updateBoard } from '@min-andrew/arcade-core';
-import { collections } from '../db.js';
-import { requireUser } from '../session.js';
-import { gameIdSchema, shotSchema, validate } from '../validation.js';
-import { toGameSummary, toGameView } from '../views.js';
+import { ObjectId, type WithId } from 'mongodb';
+import {
+  cellAt,
+  createRandomBoard,
+  isGameComplete,
+  isValidShot,
+  updateBoard,
+  type BattleshipGameResponse,
+  type BattleshipListResponse,
+  type ShotResponse,
+} from '@min-andrew/arcade-core';
+import { collections } from '../db.ts';
+import { currentUser, requireUser } from '../session.ts';
+import type { AppEnv, BattleshipDoc } from '../types.ts';
+import { gameIdSchema, shotSchema, validate } from '../validation.ts';
+import { toGameSummary, toGameView, type GameListDoc } from '../views.ts';
 
-export const games = new Hono();
+export const games = new Hono<AppEnv>();
 
-const sameId = (a, b) => String(a) === String(b);
+const sameId = (a: ObjectId | null | undefined, b: ObjectId) => String(a) === String(b);
 
-async function findGame(id) {
+async function findGame(id: string): Promise<WithId<BattleshipDoc>> {
   const { games } = await collections();
   const game = await games.findOne({ _id: new ObjectId(id) });
   if (!game) throw new HTTPException(404, { message: 'Game not found' });
@@ -22,21 +32,21 @@ games.get('/', async (c) => {
   const user = c.get('user');
   const { games } = await collections();
   const noBoards = { 'players.board': 0 };
-  const openFilter = user ? { status: 'waiting', 'players.0.userId': { $ne: user._id } } : { status: 'waiting' };
+  const openFilter = user ? { status: 'waiting' as const, 'players.0.userId': { $ne: user._id } } : { status: 'waiting' as const };
 
   const [open, mine] = await Promise.all([
-    games.find(openFilter).project(noBoards).toArray(),
-    user ? games.find({ 'players.userId': user._id }).project(noBoards).toArray() : [],
+    games.find(openFilter).project<GameListDoc>(noBoards).toArray(),
+    user ? games.find({ 'players.userId': user._id }).project<GameListDoc>(noBoards).toArray() : [],
   ]);
 
-  return c.json({ open: open.map(toGameSummary), mine: mine.map(toGameSummary) }, 200);
+  return c.json<BattleshipListResponse>({ open: open.map(toGameSummary), mine: mine.map(toGameSummary) }, 200);
 });
 
 games.post('/', requireUser, async (c) => {
-  const user = c.get('user');
+  const user = currentUser(c);
   const { games } = await collections();
 
-  const game = {
+  const game: BattleshipDoc = {
     status: 'waiting',
     players: [
       { userId: user._id, name: user.name, board: createRandomBoard() },
@@ -46,9 +56,8 @@ games.post('/', requireUser, async (c) => {
     winner: null,
   };
   const { insertedId } = await games.insertOne(game);
-  game._id = insertedId;
 
-  return c.json({ game: toGameView(game, user) }, 201);
+  return c.json<BattleshipGameResponse>({ game: toGameView({ ...game, _id: insertedId }, user) }, 201);
 });
 
 games.get('/:id', validate('param', gameIdSchema), async (c) => {
@@ -59,14 +68,14 @@ games.get('/:id', validate('param', gameIdSchema), async (c) => {
     throw new HTTPException(401, { message: 'Log in to view a game in progress' });
   }
 
-  return c.json({ game: toGameView(game, user) }, 200);
+  return c.json<BattleshipGameResponse>({ game: toGameView(game, user) }, 200);
 });
 
 games.post('/:id/players', requireUser, validate('param', gameIdSchema), async (c) => {
-  const user = c.get('user');
+  const user = currentUser(c);
   const game = await findGame(c.req.valid('param').id);
 
-  if (sameId(game.players[0].userId, user._id)) {
+  if (sameId(game.players[0]?.userId, user._id)) {
     throw new HTTPException(409, { message: 'You created this game, so you are already in it' });
   }
 
@@ -78,18 +87,18 @@ games.post('/:id/players', requireUser, validate('param', gameIdSchema), async (
         'players.1.userId': user._id,
         'players.1.name': user.name,
         status: 'active',
-        turn: game.players[0].userId,
+        turn: game.players[0]?.userId ?? null,
       },
     },
     { returnDocument: 'after' }
   );
   if (!joined) throw new HTTPException(409, { message: 'This game already has two players' });
 
-  return c.json({ game: toGameView(joined, user) }, 201);
+  return c.json<BattleshipGameResponse>({ game: toGameView(joined, user) }, 201);
 });
 
 games.post('/:id/shots', requireUser, validate('param', gameIdSchema), validate('json', shotSchema), async (c) => {
-  const user = c.get('user');
+  const user = currentUser(c);
   const { x, y } = c.req.valid('json');
   const game = await findGame(c.req.valid('param').id);
 
@@ -99,12 +108,13 @@ games.post('/:id/shots', requireUser, validate('param', gameIdSchema), validate(
   if (!sameId(game.turn, user._id)) throw new HTTPException(409, { message: "It's not your turn" });
 
   const theirIndex = 1 - myIndex;
-  const theirBoard = game.players[theirIndex].board;
-  if (!isValidShot(theirBoard, x, y)) {
+  const them = game.players[theirIndex];
+  if (!them) throw new HTTPException(409, { message: 'This game has no opponent yet' });
+  if (!isValidShot(them.board, x, y)) {
     throw new HTTPException(409, { message: 'You already fired at that square' });
   }
 
-  const board = updateBoard(theirBoard, x, y);
+  const board = updateBoard(them.board, x, y);
   const over = isGameComplete(board);
 
   const { games } = await collections();
@@ -114,7 +124,7 @@ games.post('/:id/shots', requireUser, validate('param', gameIdSchema), validate(
       $set: {
         [`players.${theirIndex}.board`]: board,
         status: over ? 'finished' : 'active',
-        turn: over ? null : game.players[theirIndex].userId,
+        turn: over ? null : them.userId,
         winner: over ? user._id : null,
       },
     },
@@ -122,6 +132,6 @@ games.post('/:id/shots', requireUser, validate('param', gameIdSchema), validate(
   );
   if (!updated) throw new HTTPException(409, { message: "It's not your turn" });
 
-  const shot = { x, y, result: cellAt(board, x, y).shot };
-  return c.json({ shot, game: toGameView(updated, user) }, 201);
+  const shot = { x, y, result: cellAt(board, x, y)?.shot ?? null };
+  return c.json<ShotResponse>({ shot, game: toGameView(updated, user) }, 201);
 });
