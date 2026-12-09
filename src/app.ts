@@ -4,6 +4,7 @@ import type { ApiError } from '@min-andrew/arcade-core';
 import { loadUser } from './session.ts';
 import { auth } from './routes/auth.ts';
 import { games } from './routes/games.ts';
+import { liarsDice } from './routes/liarsDice.ts';
 import type { AppEnv } from './types.ts';
 
 export const app = new Hono<AppEnv>();
@@ -11,6 +12,7 @@ export const app = new Hono<AppEnv>();
 app.use('/api/*', loadUser);
 app.route('/api/auth', auth);
 app.route('/api/games', games);
+app.route('/api/liars-dice', liarsDice);
 
 app.notFound((c) => c.json<ApiError>({ error: `No route for ${c.req.method} ${c.req.path}` }, 404));
 

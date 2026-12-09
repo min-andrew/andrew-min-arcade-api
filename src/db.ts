@@ -1,5 +1,5 @@
 import { MongoClient, type Db } from 'mongodb';
-import type { BattleshipDoc, SessionDoc, UserDoc } from './types.ts';
+import type { BattleshipDoc, RoomDoc, SessionDoc, UserDoc } from './types.ts';
 
 let dbPromise: Promise<Db> | undefined;
 
@@ -23,5 +23,6 @@ export async function collections() {
     users: db.collection<UserDoc>('users'),
     sessions: db.collection<SessionDoc>('sessions'),
     games: db.collection<BattleshipDoc>('games'),
+    rooms: db.collection<RoomDoc>('liarsDiceRooms'),
   };
 }

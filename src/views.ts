@@ -1,6 +1,13 @@
-import { hideShips, type BattleshipGameView, type BattleshipSummary, type PlayerSummary, type User } from '@min-andrew/arcade-core';
+import {
+  hideShips,
+  type BattleshipGameView,
+  type BattleshipSummary,
+  type PlayerSummary,
+  type RoomSummary,
+  type User,
+} from '@min-andrew/arcade-core';
 import type { ObjectId, WithId } from 'mongodb';
-import type { BattleshipDoc, BattleshipPlayerDoc, UserRecord } from './types.ts';
+import type { BattleshipDoc, BattleshipPlayerDoc, RoomDoc, UserRecord } from './types.ts';
 
 // Lists are fetched without boards
 export type GameListDoc = WithId<Omit<BattleshipDoc, 'players'> & { players: Omit<BattleshipPlayerDoc, 'board'>[] }>;
@@ -39,5 +46,16 @@ export function toGameView(game: WithId<BattleshipDoc>, viewer: UserRecord | nul
     players: ordered
       .filter((player) => player !== undefined)
       .map((player, index) => ({ ...playerSummary(player), board: boardFor(player, index) })),
+  };
+}
+
+export function toRoomSummary(room: WithId<RoomDoc>): RoomSummary {
+  return {
+    id: String(room._id),
+    status: room.status,
+    hostId: String(room.hostId),
+    members: room.members.map((member) => ({ id: String(member.userId), name: member.name })),
+    winner: idOf(room.winner),
+    createdAt: room.createdAt.toISOString(),
   };
 }
