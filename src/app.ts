@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import type { ApiError } from '@min-andrew/arcade-core';
+import type { ApiError, OkResponse } from '@min-andrew/arcade-core';
 import { loadUser } from './session.ts';
 import { auth } from './routes/auth.ts';
 import { games } from './routes/games.ts';
@@ -9,6 +9,9 @@ import { realtime } from './routes/realtime.ts';
 import type { AppEnv } from './types.ts';
 
 export const app = new Hono<AppEnv>();
+
+// The app calls this to wake the server on Render's free plan
+app.get('/', (c) => c.json<OkResponse>({ ok: true }, 200));
 
 app.use('/api/*', loadUser);
 app.route('/api/auth', auth);

@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import { ObjectId, type WithId } from 'mongodb';
 import { MAX_PLAYERS, type RoomListResponse, type RoomResponse } from '@min-andrew/arcade-core';
 import { collections } from '../db.ts';
+import { membersChanged } from '../realtime/rooms.ts';
 import { currentUser, requireUser } from '../session.ts';
 import type { AppEnv, RoomDoc } from '../types.ts';
 import { gameIdSchema, validate } from '../validation.ts';
@@ -72,5 +73,6 @@ liarsDice.post('/:id/players', requireUser, validate('param', gameIdSchema), asy
   );
   if (!joined) throw new HTTPException(409, { message: 'This game has already started or is full' });
 
+  membersChanged(joined);
   return c.json<RoomResponse>({ room: toRoomSummary(joined) }, 201);
 });
